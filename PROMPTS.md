@@ -2,7 +2,7 @@
 
 ## Original brief
 
-The text below preserves the user's game brief, including the model name they requested. It is a prompt, not a record of which model the platform routed to this session.
+The text below preserves the user's game brief, including the model name they requested. The model name appears as requested in the brief. The project was built in ChatGPT with Codex.
 
 ```text
 You are Astra 6.3 operating in the highest-reasoning, highest-persistence mode available to you. This is an entry for the Y Combinator × OpenAI “12 Days of Astra” competition. The goal is to produce the single most technically impressive, playable, and shareable browser-native 3D experience possible within the constraints of what Voyager provides.
@@ -47,6 +47,18 @@ Operate with maximum persistence and reasoning. Plan thoroughly, then execute. P
 
 Begin now. Produce the highest-level result you are capable of for this competition.
 ```
+
+## Follow-up prompts
+
+```text
+whats your thoughts ?
+```
+
+```text
+dp the enhancements and when you confident in it, submit
+```
+
+The resulting release adds a larger sense of scale, refracting crystal, schools of rays, a final flight and new camera choreography. See [TRACE.md](TRACE.md) for the implementation record.
 
 ## Trailer music
 

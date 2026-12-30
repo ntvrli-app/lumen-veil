@@ -1,6 +1,7 @@
 import {renderer,camera,screen,ground} from './render.js'
 import {Journey,points} from './journey.js'
 import {film,cues} from './film.js'
+import {Life} from './life.js'
 import {Reef} from './reef.js'
 import {Soundscape} from './sound.js'
 
@@ -13,8 +14,8 @@ const blend=(a,b,t)=>a.map((v,i)=>mix(v,b[i],t))
 const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches
 const saveKey='lv.field.1', mission=['Awaken three seeds','Dissolve the crystal','Link the three seeds','Shape the basin']
 const chapter=['I  /  Awakening','II  /  Reversal','III  /  Resonance','∞  /  Open field']
-const hints=['Hold a glowing seed, then release. Repeat to grow crystal.','Release violet waves on each crystal until it dissolves.','Drag from one seed to another. Connect all three pairs.','Grow islands side by side to weave light. Pause to share.']
-let reef=new Reef(),run=new Journey(), app, muted=false, shared=false, hasSave=false, playing=false, t=0, cam, intro=0
+const hints=['Hold a seed for one second, then release. Do this twice per seed.','Release violet waves on each crystal until it dissolves.','Drag from one seed to another. Connect all three pairs.','Grow nearby islands to weave light and draw more rays.']
+let life=new Life(),flight=1,reef=new Reef(),run=new Journey(), app, muted=false, shared=false, hasSave=false, playing=false, t=0, cam, intro=0
 let aim=points[0],holding=null,polarity=1,sel=0,reveal=0,ending=0,notice,confirming=false,dirty=false
 let links=[0,0,0],moveX=0,moveZ=0,yaw=0,tilt=.585,zoom=1,orbit=null,pinch=null
 let dx=0,dz=0,ang=0,pitch=tilt,radius=1,keys=new Set(),contacts=new Map(),quality=1
@@ -24,6 +25,7 @@ function warn(msg){$('error').hidden=false;$('error').textContent=msg}
 try{
   const hash=location.hash.slice(1)
   if(hash)shared=run.loadLink(hash)
+  if(shared)$('saving').textContent='You are visiting a shared world. Copy a new link to keep any changes. Your own field is safe.'
   if(!shared){
     let data=localStorage.getItem(saveKey)
     hasSave=data&&run.restore(JSON.parse(data))
@@ -54,14 +56,22 @@ function refresh(){
   $('pips').hidden=run.stage===3
   hint()
 }
+function settle(){
+  flight=1
+  document.body.classList.remove('passage')
+  $('reveal').style.opacity=0;reveal=0
+}
 function attach(){
-  reef=new Reef()
+  settle()
+  life=new Life();reef=new Reef()
   run.onBloom=i=>{sound.bloom(i);refresh();dirty=true}
   run.onStage=n=>{
     polarity=n===1?-1:1;refresh()
     $('reveal').firstElementChild.textContent=n===3?'The Veil remembers':chapter[n]
     $('reveal').lastElementChild.textContent=n===3?'A world of your own':mission[n]
-    $('reveal').style.opacity=1;reveal=n===3?4.6:2.65
+    $('toast').style.opacity=0
+    $('reveal').style.opacity=1;reveal=n===3?3.6:2.3
+    if(n===3&&!reduced){flight=0;document.body.classList.add('passage')}
     if(n===3){sound.finale();for(const pt of points)run.field.emit(...pt,1,1)}
     dirty=true
   }
@@ -86,7 +96,7 @@ function cancel(){
 }
 function pause(guide=false){
   if(filmFrame){endFilm();return}
-  cancel();save();confirming=false;$('reset').textContent='Start over'
+  cancel();save();confirming=false;$('reset').textContent=shared?'Return to my world':'Start over'
   $('manual').hidden=!guide;$('rest').hidden=guide
   $('resume').textContent=playing?'Resume':'Back'
   if(!modal.open)modal.showModal()
@@ -122,13 +132,13 @@ $('resume').onclick=$('close').onclick=resume
 modal.oncancel=e=>{e.preventDefault();resume()}
 $('reverse').onclick=toggle;$('recenter').onclick=resetCam
 $('exit').onclick=()=>{
-  save();playing=false;intro=0;resume();title()
+  save();playing=false;intro=0;settle();resume();title()
   document.body.classList.remove('playing');$('reveal').style.opacity=0;reveal=0
 }
 $('reset').onclick=()=>{
-  if(!confirming){confirming=true;$('reset').textContent=shared?'Leave shared field and reset local save?':'Erase this field? Press again to confirm';return}
-  if(shared)history.replaceState(null,'',location.pathname)
-  shared=false;run=new Journey();attach();resetCam();dirty=true;save();resume()
+  if(shared){location.replace(location.pathname);return}
+  if(!confirming){confirming=true;$('reset').textContent='Erase this field? Press again to confirm';return}
+  run=new Journey();attach();resetCam();dirty=true;save();resume()
   reveal=0;$('reveal').style.opacity=0
 }
 $('copy').onclick=async()=>{
@@ -146,12 +156,13 @@ function targetAt(x,y){
       if(p[2]>0 && d<nearest && d<clamp(innerHeight*1.62/p[2],29,80)){nearest=d;result=[px,pz]}
     }
   }
-  if(result && run.stage!==3)return result
+  if(result && (run.stage!==3||nearest<clamp(innerHeight*.034,18,28)))return result
   return ground(cam,x,y).map(v=>clamp(v,-22,22))
 }
 const pointer=e=>targetAt(e.clientX/innerWidth,e.clientY/innerHeight)
 function begin(pt,key){
   if(holding)return
+  if(flight<1||reveal>0)settle()
   aim=pt
   holding={source:run.capture(...pt),start:performance.now(),key}
   sound.hold(polarity);hint()
@@ -164,12 +175,18 @@ function release(pt){
   dirty=true;hint()
   if(run.stage===2 && polarity===1&&(!points.some(([x,z],i)=>i!==cap.id&&Math.hypot(x-pt[0],z-pt[1])<2.4)||cap.id<0))
     toast('Begin on one seed and release on another')
-  else if(run.stage===0&&run.casts<3)toast(q<.48?'Hold longer for a stronger wave':'Cast again where the light remains')
+  else if(run.stage<2&&!points.some(([x,z])=>Math.hypot(x-pt[0],z-pt[1])<2.4))
+    toast('Aim at a floating diamond to change its seed')
+  else if(run.stage===0&&polarity===1&&run.casts<3)toast(q<.48?'Hold longer for a stronger wave':'Cast again where the light remains')
+  else if(run.stage===1&&polarity<0&&q<.65)toast('Hold for a full second to dissolve more crystal')
 }
 canvas.oncontextmenu=e=>e.preventDefault()
 canvas.onpointerdown=e=>{
   if(filmFrame){endFilm();return}
-  if(!playing||intro<.78||modal.open)return
+  if(!playing||modal.open)return
+  // The first gesture can take control during the camera approach.
+  if(flight<1){settle();poseCamera()}
+  if(intro<1){intro=1;poseCamera()}
   canvas.setPointerCapture(e.pointerId);contacts.set(e.pointerId,[e.clientX,e.clientY])
   if(contacts.size>1){
     holding=null;sound.cancel();hint()
@@ -196,7 +213,7 @@ canvas.onpointerup=e=>{
   if(!contacts.size)orbit=pinch=null
 }
 canvas.onpointercancel=cancel
-canvas.onwheel=e=>{if(playing){e.preventDefault();zoom=clamp(zoom*Math.exp(e.deltaY*.001),.33,1.54)}}
+canvas.onwheel=e=>{if(playing){e.preventDefault();if(flight<1)settle();zoom=clamp(zoom*Math.exp(e.deltaY*.001),.33,1.54)}}
 window.addEventListener('keydown',e=>{
   if(e.repeat||modal.open)return
   const k=e.code
@@ -205,6 +222,7 @@ window.addEventListener('keydown',e=>{
   if(k==='KeyH')pause(true)
   if(!playing){if(k==='Enter'&&document.activeElement===document.body)start();return}
   if(k==='Escape'){e.preventDefault();pause();return}
+  if(flight<1&&/^(Key[WASDRQ]|Space|Digit[123])$/.test(k))settle()
   if(k==='KeyR')resetCam()
   if(k==='KeyQ')toggle()
   if(k==='KeyP')photo()
@@ -229,7 +247,11 @@ document.addEventListener('visibilitychange',()=>{
 setInterval(save,2400)
 function update(dt){
   t+=dt
-  if(!playing)return
+  if(!playing){life.update(run.field,dt);return}
+  if(flight<1){
+    flight=clamp(flight+dt/8.5)
+    if(flight>=1)settle()
+  }
   intro=clamp(intro+dt*.66)
   if(reveal>0 && (reveal-=dt)<=0)$('reveal').style.opacity=0
   const strafe=Number(keys.has('KeyD'))-Number(keys.has('KeyA'))
@@ -242,6 +264,12 @@ function update(dt){
   if(run.field._awake>0)dirty=true
   const before=run.progress.join()
   run.step(dt)
+  life.update(run.field,dt)
+  if(run.stage===3){
+    const count=life.schools.filter(s=>s.active>.36).length*3
+    const label=chapter[3]+'  ·  '+count+' rays'
+    if($('part').textContent!==label)$('part').textContent=label
+  }
   if(before!==run.progress.join())refresh()
   if(run.stage===3)reef.update(run.field,dt)
   links=links.map((x,i)=>{
@@ -250,16 +278,23 @@ function update(dt){
   })
   ending=clamp(ending+(run.stage===3?1:-1)*dt*.56)
 }
-function paint(clean=false){
+function poseCamera(){
   const ar=innerWidth/innerHeight,portrait=mobile()
   const j=reduced?0:Math.sin(.18*t)
   const from=portrait?[0,4.2,22,0,.3,-16,clamp(26/ar,47,68)]:[j*.38,4.4,19,-4.65*ar,4.36+.15*j,-16,40]
   const d=radius*(portrait?clamp(24/ar,24,49):21.5)
   const to=[dx+Math.sin(ang)*d*Math.cos(pitch),Math.sin(pitch)*d,dz+Math.cos(ang)*d*Math.cos(pitch)-1,dx,0,dz-1,portrait?56:51]
-  const pose=blend(from,to,ease(intro))
+  let pose=blend(from,to,ease(intro))
+  if(flight<1){
+    const path=[3-6*flight,5.2+8*flight,(portrait?23:13)+12*flight,0,4.2,-6,portrait?57:55]
+    pose=blend(pose,path,ease(flight*5)*ease((1-flight)*4.5))
+  }
   cam=camera(pose.slice(0,3),pose.slice(3,6),pose[6],ar)
-  const cursor=clean||!playing||orbit||pinch?[0,0,0,0]:[...aim,charge(),polarity]
-  app.draw({cam,field:run.field,t,cursor,targets:run.targets(),visible:clean?0:ease(intro),links,ending,arcs:reef.uniforms(run.field)})
+}
+function paint(clean=false){
+  poseCamera()
+  const cursor=clean||!playing||orbit||pinch||flight<1?[0,0,0,0]:[...aim,charge(),polarity]
+  app.draw({cam,field:run.field,t,school:life.uniforms(),course:life.headings(),passage:flight,cursor,targets:run.targets(),visible:clean?0:ease(intro)*(1-ease(flight*6)*ease((1-flight)*5)),links,ending,arcs:reef.uniforms(run.field)})
 }
 function resize(){
   if(!app)return

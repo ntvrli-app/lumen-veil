@@ -84,7 +84,7 @@ dd{margin:0;color:#adc7de;text-align:right;align-self:center}
   #part{font-size:10px}
   .tools{gap:6px}.tools button{height:38px;width:38px}
   .studio{font-size:10px;gap:8px}
-  #toast{bottom:23%}
+  #toast{bottom:max(23%,180px)}
 }
 @media(max-height:520px) and (orientation:landscape){
   header,#chapter{top:12px}#introFooter,.bottom{bottom:10px}
@@ -103,3 +103,10 @@ dd{margin:0;color:#adc7de;text-align:right;align-self:center}
 #endFilm{bottom:4vh;right:4vw;font-size:12px;opacity:.72}
 .cinema #world{width:min(100vw,177.77778vh);height:min(56.25vw,100vh);margin:auto}
 .cinema #filmTitle{left:calc(50vw - min(43vw,76.44vh));font-size:min(4.4vw,7.82vh);top:calc(50vh - min(3.9vw,6.93vh))}
+
+#hud{transition:opacity .65s}
+.passage #hud{opacity:0}
+.passage #hud button{pointer-events:none}
+.passage #reveal{justify-content:flex-end;padding:0 12px 8vh;background:linear-gradient(transparent 65%,#010818ab);text-align:center}
+.passage #reveal h2{font-size:clamp(24px,3vw,48px);margin-top:8px}
+@media(prefers-reduced-motion:reduce){#hud,#reveal{transition:none}}

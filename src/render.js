@@ -95,7 +95,10 @@ export function renderer(canvas,record=false){
   const seeds=mesh(S.seedV,S.seedF,grid(1,1,param,4))
   const span=mesh(S.bridgeV,S.bridgeF,grid(60,12,param))
   const bridges=mesh(S.bridgeV,S.bridgeF,grid(96,18,param,3))
-  let buffers=[]
+  const rays=mesh(S.rayV,S.rayF,grid(30,10,param,52))
+  const crown=mesh(S.crownV,S.crownF,grid(64,14,param,14))
+  const zeroSchool=new Float32Array(48),zeroCourse=new Float32Array(24)
+  let buffers=[],background
   function target(w,h,depth=false){
     w=Math.max(1,w|0);h=Math.max(1,h|0)
     const id=tex(3,w,h),fb=gl.createFramebuffer()
@@ -117,24 +120,34 @@ export function renderer(canvas,record=false){
     for(let b of buffers){
       gl.deleteTexture(b.id);gl.deleteFramebuffer(b.fb);if(b.rb)gl.deleteRenderbuffer(b.rb)
     }
+    if(background)gl.deleteTexture(background)
+    background=tex(6,w,h)
     buffers=[target(w,h,true),target(w/3,h/3),target(w/3,h/3),target(w/9,h/9),target(w/9,h/9)]
   }
   const quad=()=>gl.drawArrays(gl.TRIANGLES,0,3)
   function soften(a,b,x,y){
     focus(b);bind(3,a.id);blur({axis:[x/b.w,y/b.h]});quad()
   }
-  function draw({cam,field,t,cursor=[0,0,0,0],targets,visible=1,ending=0,brightness=1,arcs=[],links=[0,0,0]}){
+  function draw({cam,field,t,cursor=[0,0,0,0],targets,visible=1,ending=0,brightness=1,school=zeroSchool,course=zeroCourse,passage=0,arcs=[],links=[0,0,0]}){
     const [base,h,v,x,y]=buffers
-    world={...cam,t,field:0,noiseMap:1,tile:2,res:[base.w,base.h],cursor,targets:targets.flat(),visible,ending,brightness,links,baked,pic:3,glow:4,haze:5}
+    world={...cam,t,field:0,noiseMap:1,tile:2,res:[base.w,base.h],cursor,targets:targets.flat(),visible,ending,brightness,links,school,course,passage,backdrop:6,baked,pic:3,glow:4,haze:5}
     bind(0,fieldTex)
     gl.texSubImage2D(T,0,0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,field.pack())
     focus(base);gl.depthMask(true);gl.clear(COLOR|DEPTH)
     gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null)
     sky();quad()
     gl.enable(gl.DEPTH_TEST)
-    landscape();water();crystals()
+    landscape();water()
+    // Keep the opaque valley so each crystal can refract its surroundings.
+    bind(6,background)
+    gl.copyTexSubImage2D(T,0,0,0,0,0,base.w,base.h)
+    crystals()
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false)
-    silk();halo();sparkle();if(visible>0)seeds();if(links.some(x=>x>0))bridges()
+    silk();if(ending>.01)crown();halo();sparkle()
+    gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);rays()
+    gl.blendFunc(gl.ONE,gl.ONE)
+    if(visible>0)seeds()
+    if(links.some(x=>x>0))bridges()
     for(const arc of arcs)span(arc)
     gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null)
     soften(base,h,1,0);soften(h,v,0,1);soften(v,x,1.6,0);soften(x,y,0,1.6)

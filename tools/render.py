@@ -65,8 +65,8 @@ def make_pass(ctx, shaders, vs, fs, mesh=None):
             if key not in program:
                 continue
             uniform = program[key]
-            if key == "targets":
-                uniform.write(np.asarray(value, dtype="f4").ravel()[:4 * uniform.array_length].tobytes())
+            if key in ("targets","school","course"):
+                uniform.write(np.asarray(value, dtype="f4").ravel()[:(2 if key=="course" else 4) * uniform.array_length].tobytes())
             else:
                 uniform.value = tuple(value) if isinstance(value, list) else value
         vao.render(mode, vertices=count)
@@ -78,7 +78,7 @@ def renderer(ctx, size, config):
     shaders, meshes = config["shaders"], config["meshes"]
     passes = {name: make_pass(ctx, shaders, "quad", name)
               for name in ("sky", "grade", "blur")}
-    for name, key in [("landscape", "mountain"), ("water", "water"),
+    for name, key in [("rays","ray"), ("crown","crown"), ("landscape", "mountain"), ("water", "water"),
                       ("crystals", "crystal"), ("silk", "veil"), ("halo", "halo"),
                       ("sparkle", "dust"), ("seeds", "seed"), ("bridges", "bridge")]:
         passes[name] = make_pass(ctx, shaders, key + "V", key + "F", meshes[name])
@@ -96,10 +96,11 @@ def renderer(ctx, size, config):
         print("Caustic tile absent, using the game's analytic fallback", flush=True)
         tile = texture(ctx, (1, 1), bytes(4), True)
 
+    background = target(ctx, size)
     base, output = target(ctx, size, True), target(ctx, size)
     h, v, x, y = [target(ctx, tuple(max(1, d // scale) for d in size)) for scale in (3, 3, 9, 9)]
     defaults = dict(res=size, field=0, noiseMap=1, tile=2, baked=float(tile_path.exists()),
-                    pic=3, glow=4, haze=5, visible=1., ending=0., brightness=1.,
+                    pic=3, glow=4, haze=5, backdrop=6, visible=1., ending=0., brightness=1.,
                     links=(0., 0., 0.), cursor=(0., 0., 0., 0.))
     ctx.disable(gl.CULL_FACE)
     ctx.enable(gl.PROGRAM_POINT_SIZE)
@@ -118,12 +119,19 @@ def renderer(ctx, size, config):
         base.clear()
         passes["sky"](world)
         ctx.enable(gl.DEPTH_TEST)
-        for name in ("landscape", "water", "crystals"):
+        for name in ("landscape", "water"):
             passes[name](world)
+        ctx.copy_framebuffer(background,base)
+        base.use()
+        background.color_attachments[0].use(6)
+        passes["crystals"](world)
         ctx.enable(gl.BLEND)
         base.depth_mask = False
-        for name in ("silk", "halo", "sparkle"):
+        for name in ("silk", "crown", "halo", "sparkle"):
             passes[name](world)
+        ctx.blend_func = gl.ONE, gl.ONE_MINUS_SRC_ALPHA
+        passes["rays"](world)
+        ctx.blend_func = gl.ONE, gl.ONE
         if world["visible"] > 0:
             passes["seeds"](world)
         if max(world["links"]) > 0:
@@ -185,7 +193,7 @@ def main():
     print("OpenGL", ctx.info["GL_RENDERER"], ctx.info["GL_VERSION"], flush=True)
     render = renderer(ctx, size, json.loads((BUILD / "config.json").read_bytes()))
     codec = (["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "15", "-b:v", "0"]
-             if args.nvenc else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"])
+             if args.nvenc else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo",
            "-pix_fmt", "rgba", "-s", f"{args.width}x{args.height}", "-r", str(args.fps),

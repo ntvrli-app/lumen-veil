@@ -5,7 +5,7 @@ import {random,grid,basin,shards,ranges,dust} from '../src/geometry.js'
 import {film} from '../src/film.js'
 const fps=Number(process.argv[2]||24)
 const frame=film(),rand=random(66),param=(x,y,k)=>[x,y,k,0,0,0]
-const meshes={landscape:ranges(),water:basin(300),crystals:shards(),
+const meshes={rays:grid(30,10,param,52),crown:grid(64,14,param,14),landscape:ranges(),water:basin(300),crystals:shards(),
   silk:grid(144,30,param,4),halo:grid(300,4,param,3),sparkle:dust(4700),seeds:grid(1,1,param,4),bridges:grid(96,18,param,3)}
 const noise=Array.from({length:256*256*4},()=>Math.floor(rand()*256))
 mkdirSync('build',{recursive:true})

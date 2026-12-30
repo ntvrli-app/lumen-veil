@@ -64,6 +64,30 @@ void main(){
   c+=vec3(.25,.24,.26)*exp(-4.7*a);
   c+=vec3(.055,.1,.15)*sq(ray);
   c+=gold*(.36+.26*ending)*exp(-4.*a);
+  // A distant crescent with a suspended dust ring and a scatter halo.
+  // The finite centre adds parallax during the crane and opening reflection.
+  vec3 pole=normalize(vec3(-112.,65.,-312.)-eye);
+  vec3 east=normalize(cross(pole,vec3(0.,1.,0.)));
+  vec2 lunar=vec2(dot(east,d),dot(cross(east,pole),d));
+  float rho=length(lunar), radius=.178;
+  if(dot(pole,d)>.75){
+    vec2 q=lunar/radius;
+    float z=sqrt(max(.0,1.-dot(q,q)));
+    vec3 sphere=vec3(q,z);
+    float lit=sat(dot(sphere,normalize(vec3(.95,.46,-.53))));
+    float disc=1.-smoothstep(radius-.0008,radius+.0005,rho);
+    vec3 stone=mix(vec3(.047,.084,.172),vec3(.56,.8,1.),lit*(.46+.58*neb));
+    c=mix(c,stone,disc*.74);
+    c+=vec3(.17,.34,.62)*exp(-abs(rho-radius)*130.)*(.18+.82*lit);
+    vec2 plane=rot(.27)*lunar;
+    float dust=length(plane*vec2(1.,6.));
+    float rings=(.13+.35*sq(sin(dust*117.))+.22*sq(sin(dust*319.)));
+    rings*=smoothstep(.203,.221,dust)*(1.-smoothstep(.285,.32,dust));
+    c+=vec3(.26,.39,.66)*rings*(.8+.2*neb)*(1.-step(0.,plane.y)*disc);
+  }
+  float curtain=fbm(vec2(d.x*59.+d.z*15.+sin(d.y*3.+t*.05),d.y*1.2+t*.018));
+  float skywave=.24+.085*sin(11.*d.x+t*.087)+.04*sin(d.z*9.+t*.23);
+  c+=mix(vec3(.06,.31,.48),vec3(.6,.26,.53),ending)*sq(curtain)*exp(-abs(d.y-skywave)*8.);
   vec2 stars=p*650.;
   float s=hash(floor(stars));
   c+=vec3(.82,.9,1.)*smoothstep(.994,1.,s)*(1.-smoothstep(.03,.46,length(fract(stars)-.5)))*(.8+.2*sin(s*9192.+t));
@@ -177,6 +201,7 @@ void main(){
   gl_Position=project(P);
 }`
 export const crystalF=surface+`
+uniform sampler2D backdrop;
 void main(){
   vec3 n=normalize(cross(dFdx(P),dFdy(P)));
   vec3 v=normalize(eye-P);
@@ -201,7 +226,27 @@ void main(){
     c+=mix(ice,gold,smoothstep(.35,.92,U.y))*(smoothstep(.8,.95,split)*(.35+.55*s));
     c+=dye*pow(abs(U.z)*2.,4.)*.94;
     c+=vec3(.55,.78,1.)*smoothstep(.78,.96,s);
-    if(U.x>1.5)c=c*vec3(.91,.59,.34)+gold*(.08+.14*s)+violet*(1.-F.a)*.48;
+    // Split the transmitted ray by wavelength, modulate absorption by
+    // estimated thickness, then add the internal edge and scattered light.
+    float facing=abs(dot(n,v));
+    float thickness=(.45+.6*s)*(.38+.62*facing);
+    vec2 uv=gl_FragCoord.xy/res;
+    vec3 transmitted=refract(-v,n,1./1.49)+v;
+    vec2 bend=vec2(dot(rightDir,transmitted),dot(upDir,transmitted))*lens;
+    bend*=thickness*min(.12,(U.x<1.5?2.9:.85)/max(1.,length(P-eye)));
+    vec3 trace=vec3(texture(backdrop,uv+1.09*bend).r,texture(backdrop,uv+bend).g,
+                    texture(backdrop,uv+.9*bend).b);
+    vec3 filterColor=mix(vec3(.46,.84,1.),vec3(1.,.69,.32),hot);
+    vec3 through=trace*exp(-(1.-filterColor)*thickness*2.7);
+    float inner=pow(sat(dot(-v,normalize(core-P+vec3(.0,3.,.0)))),4.);
+    float glimmer=pow(sat(dot(R,normalize(vec3(.35,.82,-.36)))),45.);
+    float layers=abs(sin((P.y*.86+s*.55+P.x*.32+R.z)*26.));
+    float cut=smoothstep(.945,.997,layers);
+    if(U.x>1.5)c=c*vec3(.84,.58,.39)+gold*(.035+.11*s)+violet*(1.-F.a)*.4;
+    float glass=(U.x<1.5?.34:mix(.54,.26,F.a))*(1.-.65*grazing);
+    c=mix(c,through*1.4,glass);
+    c+=filterColor*(.11*cut*s+.25*inner*thickness+.15*grazing);
+    c+=vec3(.96,.95,1.)*glimmer*.65;
   }
   outColor=vec4(air(c,P),1.);
 }`
@@ -341,6 +386,7 @@ void main(){
   float glow=exp(-d*5.)+.23*exp(-d*1.56);
   float ring=line(d-.48,.012)*(.13+.8*step(abs(north),PI*F.w));
   if(U.z==3.)ring=line(d-.54,.021)*step(abs(north),PI*h);
+  if(U.z==3.&&cursor.w<0.)hue=vec3(.9,.32,1.);
   float shine=ray*.73+body+glow+.73*ring;
   outColor=vec4((hue*shine+vec3(.49)*body)*dim,1.);
 }`
@@ -400,3 +446,98 @@ void main(){
   vec3 hue=mix(violet,gold,smoothstep(.1,.75,v+.18*sin(t)));
   outColor=vec4(gate*light*(hue*(.21+.53*threads)+edge*ice)*smoothstep(.0,.08,F.x),1.);
 }`
+
+// A flexible arabesque of wings and three wake filaments per ray. A phase
+// delay down the fin lets the tip follow the root instead of rotating a plane.
+export const rayV=geo+`
+uniform vec4 school[12];
+uniform vec2 course[12];
+uniform float passage;
+void main(){
+  int i=int(pos.z)/4;
+  float part=mod(pos.z,4.);
+  bool giant=i==12;
+  vec4 origin=school[min(i,11)];
+  vec2 heading=course[min(i,11)];
+  float phase=t*3.26+float(i)*2.4;
+  float scale=i%3==0 ? 1.16 : .85;
+  if(giant){
+    float k=sat(passage);
+    origin=vec4(3.*sin(k*4.)-1.35,4.1+3.4*k+3.2*k*k,-16.+22.*k,
+      smoothstep(.02,.24,k)*(1.-smoothstep(.77,.99,k)));
+    heading=normalize(vec2(.65*cos(k*4.),1.));
+    scale=mix(2.4,10.2,smoothstep(.0,.47,k));
+    phase=1.3+12.*k;
+  }
+  U=vec3(pos.xy,part);
+  F=vec4(origin.w,float(i),giant?1.:0.,0.);
+  if(origin.w<.008){gl_Position=vec4(0.,0.,-3.,1.);P=vec3(0.);return;}
+  float u=pos.x*2.-1., v=pos.y, a=abs(u);
+  float fold=phase-1.85*a-v*1.4;
+  float sweep=sin(fold);
+  float width=.79*u*(1.-.19*sq(sweep)*a);
+  float nose=.4-.7*pow(a,1.65)+.056*exp(-sq((a-.17)*13.));
+  float chord=.69*(1.-a)+.16*exp(-sq(a*4.));
+  float longitudinal=nose-v*chord;
+  float rise=.08*sin(PI*v)*(1.-a)+.41*pow(a,1.62)*sweep+.053*sin(phase*.71)*u;
+  if(part>.5){
+    float side=part-2.;
+    float tail=phase-4.*v;
+    width=.095*side+u*(.012+.006*F.z)*(1.-v)+(.08*side+.086*sin(tail))*v;
+    longitudinal=-.24-v*(1.37-.31*abs(side));
+    rise=.048*sin(phase-1.4)+.12*sin(tail-1.)*v-.08*v;
+  }
+  vec2 sideDir=vec2(heading.y,-heading.x);
+  P=origin.xyz;
+  P.xz+=(sideDir*width+heading*longitudinal)*scale;
+  P.y+=(rise+F.z*.49*longitudinal)*scale;
+  F.x*=smoothstep(.65,2.9,length(P-eye));
+  gl_Position=project(P);
+}`
+export const rayF=surface+`
+void main(){
+  float x=abs(2.*U.x-1.),v=U.y;
+  vec3 color=mix(vec3(.18,.73,.98),vec3(.86,.65,1.),.5+.5*cos(F.y*1.7));
+  color=mix(color,vec3(1.,.76,.43),.66*F.z+.15*ending);
+  float edge=.9*line(v-.065,.018)+.48*line(v-.91,.009);
+  float vein=(x+.097*v+.043*sin(7.*v+x*5.))*18.;
+  float detail=pow(.5+.5*sin(6.283*vein),9.)*(1.-smoothstep(.3,1.6,fwidth(vein)));
+  float back=exp(-x*11.);
+  float ridges=.45+.55*sq(sin(x*9.-v*2.+t*.9));
+  float lum=.16+.26*ridges+.46*detail+.42*back;
+  vec3 c=color*lum+vec3(.68,.94,1.)*(.21*back+edge+.07);
+  if(U.z>.5)c=color*(1.-v)*(.44+.55*(1.-x));
+  // The great ray eclipses the prism. Keep its translucent skin darker
+  // than the light behind it, with two distinct layers of nacre.
+  float body=F.z*(1.-step(.5,U.z));
+  vec3 skin=mix(vec3(.02,.06,.16),vec3(.11,.47,.75),ridges*.65);
+  skin+=mix(vec3(.28,.85,1.),gold,back)*(.49*detail+.43*back+1.36*edge);
+  outColor=vec4(mix(c,skin,body)*F.x,F.x*(.22+.66*body));
+}`
+
+// The terminal veil unfurls into a luminous corolla around the prism.
+export const crownV=geo+`
+void main(){
+  float u=pos.x, v=pos.y*2.-1., i=pos.z;
+  float a=2.*PI*i/14.+t*.055;
+  float w=sin(PI*u);
+  float r=2.7+(5.7+2.7*mod(i,2.)+sin(2.*a+t*.37))*u;
+  float phi=a+.25*u+.12*v*w;
+  P=core+vec3(cos(phi)*r,sin(phi)*r,3.1*w*cos(i*4.+t*.28)+v*w+.9*u);
+  U=pos;F=vec4(0.);
+  gl_Position=project(P);
+}`
+export const crownF=surface+`
+void main(){
+  float u=U.x,v=2.*U.y-1.;
+  float thread=pow(.5+.5*sin(v*81.+sin(8.*u+t*.48)*2.),6.);
+  float luminous=.24+.76*sq(sin(7.*u-t*.75+U.z));
+  float energy=(.16+.29*thread+.58*line(abs(v)-.94,.01)+.47*line(v,.02))*luminous;
+  vec3 c=mix(ice,mix(vec3(.64,.45,.95),gold,.5+.5*sin(U.z*2.4)),u);
+  outColor=vec4(c*energy*smoothstep(.0,.3,u)*ending*.66,1.);
+}`
+export const copy=`
+in vec2 uv;out vec4 outColor;
+uniform sampler2D pic;
+void main(){outColor=texture(pic,uv);}
+`
